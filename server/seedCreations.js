@@ -1,4 +1,4 @@
-import crypto from 'crypto'
+
 import db from './database.js'
 
 const creations = [

@@ -102,8 +102,12 @@ export default function CreationForm({
 
   const [aiLoading, setAiLoading] = useState(false)
   const [aiError, setAiError] = useState('')
+
+  const [aiAction, setAiAction] =
+  useState('improve-writing')
+
   const [aiSuggestions, setAiSuggestions] =
-    useState(null)
+  useState(null)
 
   const [error, setError] = useState('')
 
@@ -221,13 +225,9 @@ export default function CreationForm({
     setAiSuggestions(null)
 
     const trimmedTitle = title.trim()
-    const trimmedDescription =
-      description.trim()
+    const trimmedDescription = description.trim()
 
-    if (
-      !trimmedTitle &&
-      !trimmedDescription
-    ) {
+    if (!trimmedTitle && !trimmedDescription) {
       setAiError(
         'Add a title or description before asking AI to assist.'
       )
@@ -250,6 +250,7 @@ export default function CreationForm({
           },
           credentials: 'include',
           body: JSON.stringify({
+            action: aiAction,
             title: trimmedTitle,
             description: trimmedDescription,
             world: selectedWorld || null,
@@ -266,23 +267,43 @@ export default function CreationForm({
         )
       }
 
-      if (
-        typeof data?.suggestedTitle !==
-          'string' ||
-        typeof data?.suggestedDescription !==
-          'string'
-      ) {
-        throw new Error(
-          'REALM AI returned an invalid assistance response.'
-        )
+      if (aiAction === 'improve-writing') {
+        if (
+          typeof data?.suggestedTitle !== 'string' ||
+          typeof data?.suggestedDescription !== 'string'
+        ) {
+          throw new Error(
+            'REALM AI returned an invalid writing response.'
+          )
+        }
+      } else if (aiAction === 'develop-idea') {
+        if (
+          typeof data?.developedIdea !== 'string' ||
+          typeof data?.purpose !== 'string' ||
+          !Array.isArray(data?.keyConcepts) ||
+          !Array.isArray(data?.possibleDirections)
+        ) {
+          throw new Error(
+            'REALM AI returned an invalid idea development response.'
+          )
+        }
+      } else if (aiAction === 'create-outline') {
+        if (
+          !Array.isArray(data?.outline) ||
+          !data.outline.every(
+            (section) =>
+              section &&
+              typeof section.heading === 'string' &&
+              Array.isArray(section.keyPoints)
+          )
+        ) {
+          throw new Error(
+            'REALM AI returned an invalid outline response.'
+          )
+        }
       }
 
-      setAiSuggestions({
-        suggestedTitle:
-          data.suggestedTitle.trim(),
-        suggestedDescription:
-          data.suggestedDescription.trim(),
-      })
+      setAiSuggestions(data)
     } catch (err) {
       console.error(
         'Creation AI Assist error:',
@@ -721,7 +742,7 @@ onSuccess?.(updatedCreation)
         )}
       </div>
 
-      {/* AI assistance */}
+{/* AI assistance */}
       <div className="creation-ai-card">
         <div>
           <span className="creation-ai-label">
@@ -729,9 +750,37 @@ onSuccess?.(updatedCreation)
           </span>
 
           <p>
-            Get help refining your title and
-            description.
+            Choose how REALM AI can help you develop your Creation.
           </p>
+        </div>
+
+        <div className="creation-ai-options">
+          <label htmlFor="creation-ai-action">
+            Assistance type
+          </label>
+
+          <select
+            id="creation-ai-action"
+            value={aiAction}
+            onChange={(event) => {
+              setAiAction(event.target.value)
+              setAiSuggestions(null)
+              setAiError('')
+            }}
+            disabled={aiLoading || loading}
+          >
+            <option value="improve-writing">
+              Improve writing
+            </option>
+
+            <option value="develop-idea">
+              Develop my idea
+            </option>
+
+            <option value="create-outline">
+              Create an outline
+            </option>
+          </select>
         </div>
 
         <button
@@ -768,54 +817,193 @@ onSuccess?.(updatedCreation)
           <div className="creation-ai-suggestions-header">
             <div>
               <span className="creation-ai-label">
-                AI SUGGESTION
+                REALM AI SUGGESTION
               </span>
 
               <h3>
-                Review the suggested changes
+                {aiAction === 'improve-writing'
+                  ? 'Writing improvements'
+                  : aiAction === 'develop-idea'
+                  ? 'Developed idea'
+                  : 'Creation outline'}
               </h3>
             </div>
           </div>
 
-          <div className="creation-ai-suggestion-field">
-            <span>Suggested title</span>
+          {aiAction === 'improve-writing' && (
+            <>
+              <div className="creation-ai-suggestion-field">
+                <span>Suggested title</span>
 
-            <p>
-              {aiSuggestions.suggestedTitle ||
-                'No title suggestion provided.'}
-            </p>
-          </div>
+                <p>
+                  {aiSuggestions.suggestedTitle ||
+                    'No title suggestion provided.'}
+                </p>
+              </div>
 
-          <div className="creation-ai-suggestion-field">
-            <span>
-              Suggested description
-            </span>
+              <div className="creation-ai-suggestion-field">
+                <span>Suggested description</span>
 
-            <p>
-              {aiSuggestions.suggestedDescription ||
-                'No description suggestion provided.'}
-            </p>
-          </div>
+                <p>
+                  {aiSuggestions.suggestedDescription ||
+                    'No description suggestion provided.'}
+                </p>
+              </div>
 
-          <div className="creation-ai-suggestion-actions">
-            <button
-              type="button"
-              className="creation-ai-apply-button"
-              onClick={
-                handleApplyAISuggestions
-              }
-            >
-              Apply suggestions
-            </button>
+              <div className="creation-ai-suggestion-actions">
+                <button
+                  type="button"
+                  className="creation-ai-apply-button"
+                  onClick={handleApplyAISuggestions}
+                >
+                  Apply suggestions
+                </button>
 
-            <button
-              type="button"
-              className="creation-ai-keep-button"
-              onClick={handleKeepMyText}
-            >
-              Keep my text
-            </button>
-          </div>
+                <button
+                  type="button"
+                  className="creation-ai-keep-button"
+                  onClick={handleKeepMyText}
+                >
+                  Keep my text
+                </button>
+              </div>
+            </>
+          )}
+
+          {aiAction === 'develop-idea' && (
+            <>
+              <div className="creation-ai-suggestion-field">
+                <span>Developed concept</span>
+                <p>{aiSuggestions.developedIdea}</p>
+              </div>
+
+              <div className="creation-ai-suggestion-field">
+                <span>Purpose</span>
+                <p>{aiSuggestions.purpose}</p>
+              </div>
+
+              <div className="creation-ai-suggestion-field">
+                <span>Key concepts</span>
+                <ul>
+                  {aiSuggestions.keyConcepts.map(
+                    (concept, index) => (
+                      <li key={index}>{concept}</li>
+                    )
+                  )}
+                </ul>
+              </div>
+
+              <div className="creation-ai-suggestion-field">
+                <span>Possible directions</span>
+                <ul>
+                  {aiSuggestions.possibleDirections.map(
+                    (direction, index) => (
+                      <li key={index}>{direction}</li>
+                    )
+                  )}
+                </ul>
+              </div>
+
+              <div className="creation-ai-suggestion-actions">
+                <button
+                  type="button"
+                  className="creation-ai-apply-button"
+
+onClick={() => {
+  const developedContent = [
+    'DEVELOPED CONCEPT',
+    aiSuggestions.developedIdea,
+    '',
+    'PURPOSE',
+    aiSuggestions.purpose,
+    '',
+    'KEY CONCEPTS',
+    ...aiSuggestions.keyConcepts.map(
+      (concept) => `- ${concept}`
+    ),
+    '',
+    'POSSIBLE DIRECTIONS',
+    ...aiSuggestions.possibleDirections.map(
+      (direction) => `- ${direction}`
+    ),
+  ].join('\n')
+
+  setDescription(developedContent)
+  setAiSuggestions(null)
+  setAiError('')
+}}
+
+                >
+                  Use developed idea
+                </button>
+
+                <button
+                  type="button"
+                  className="creation-ai-keep-button"
+                  onClick={handleKeepMyText}
+                >
+                  Keep my text
+                </button>
+              </div>
+            </>
+          )}
+
+          {aiAction === 'create-outline' && (
+            <>
+              {aiSuggestions.outline.map(
+                (section, index) => (
+                  <div
+                    className="creation-ai-suggestion-field"
+                    key={index}
+                  >
+                    <span>
+                      {index + 1}. {section.heading}
+                    </span>
+
+                    <ul>
+                      {section.keyPoints.map(
+                        (point, pointIndex) => (
+                          <li key={pointIndex}>{point}</li>
+                        )
+                      )}
+                    </ul>
+                  </div>
+                )
+              )}
+
+              <div className="creation-ai-suggestion-actions">
+                <button
+                  type="button"
+                  className="creation-ai-apply-button"
+                  onClick={() => {
+                    const formattedOutline =
+                      aiSuggestions.outline
+                        .map(
+                          (section) =>
+                            `${section.heading}\n${section.keyPoints
+                              .map((point) => `- ${point}`)
+                              .join('\n')}`
+                        )
+                        .join('\n\n')
+
+                    setDescription(formattedOutline)
+                    setAiSuggestions(null)
+                    setAiError('')
+                  }}
+                >
+                  Use this outline
+                </button>
+
+                <button
+                  type="button"
+                  className="creation-ai-keep-button"
+                  onClick={handleKeepMyText}
+                >
+                  Keep my text
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 

@@ -4863,6 +4863,64 @@ button {
   cursor: not-allowed;
 }
 
+
+/* AI assistance action selector */
+.creation-ai-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin: 16px 0;
+}
+
+.creation-ai-options label {
+  color: #a1a1aa;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.creation-ai-options select {
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid rgba(168, 85, 247, 0.3);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.2);
+  color: #e4e4e7;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.creation-ai-options select:focus {
+  outline: none;
+  border-color: #a855f7;
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.12);
+}
+
+.creation-ai-options select option {
+  background: #18181b;
+  color: #e4e4e7;
+}
+
+/* AI-generated bullet points */
+.creation-ai-suggestion-field ul {
+  margin: 8px 0 0;
+  padding-left: 22px;
+  color: #e4e4e7;
+  line-height: 1.7;
+}
+
+.creation-ai-suggestion-field li {
+  padding-left: 4px;
+}
+
+.creation-ai-suggestion-field li + li {
+  margin-top: 5px;
+}
+
+
 .creation-ai-suggestions {
   margin-top: 24px;
   padding: 22px;

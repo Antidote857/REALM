@@ -1,4 +1,4 @@
-import React from 'react'
+
 import { Sparkles } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import CreationForm from './CreationForm'

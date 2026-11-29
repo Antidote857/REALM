@@ -2091,7 +2091,11 @@ ${message}`
 }
 
 // Safely parse and validate Creation AI Assist responses
-function parseCreationAIResponse(text) {
+
+function parseCreationAIResponse(
+  text,
+  action = 'improve-writing'
+) {
   if (
     typeof text !== 'string' ||
     !text.trim()
@@ -2103,18 +2107,9 @@ function parseCreationAIResponse(text) {
 
   const cleanedText = text
     .trim()
-    .replace(
-      /^```json\s*/i,
-      ''
-    )
-    .replace(
-      /^```\s*/i,
-      ''
-    )
-    .replace(
-      /\s*```$/,
-      ''
-    )
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/, '')
     .trim()
 
   let parsed
@@ -2142,36 +2137,132 @@ function parseCreationAIResponse(text) {
     )
   }
 
-  if (
-    typeof parsed.suggestedTitle !==
-      'string' ||
-    typeof parsed.suggestedDescription !==
-      'string'
-  ) {
-    throw new Error(
-      'REALM AI response is missing required fields.'
-    )
+  // ACTION 1: IMPROVE WRITING
+  if (action === 'improve-writing') {
+    if (
+      typeof parsed.suggestedTitle !== 'string' ||
+      typeof parsed.suggestedDescription !== 'string'
+    ) {
+      throw new Error(
+        'REALM AI response is missing required writing fields.'
+      )
+    }
+
+    return {
+      suggestedTitle:
+        parsed.suggestedTitle.trim(),
+
+      suggestedDescription:
+        parsed.suggestedDescription.trim(),
+    }
   }
 
-  return {
-    suggestedTitle:
-      parsed.suggestedTitle.trim(),
+  // ACTION 2: DEVELOP IDEA
+  if (action === 'develop-idea') {
+    if (
+      typeof parsed.developedIdea !== 'string' ||
+      typeof parsed.purpose !== 'string' ||
+      !Array.isArray(parsed.keyConcepts) ||
+      !Array.isArray(parsed.possibleDirections)
+    ) {
+      throw new Error(
+        'REALM AI response is missing required idea development fields.'
+      )
+    }
 
-    suggestedDescription:
-      parsed.suggestedDescription.trim(),
+    if (
+      !parsed.keyConcepts.every(
+        item => typeof item === 'string'
+      ) ||
+      !parsed.possibleDirections.every(
+        item => typeof item === 'string'
+      )
+    ) {
+      throw new Error(
+        'REALM AI returned invalid idea development data.'
+      )
+    }
+
+    return {
+      developedIdea:
+        parsed.developedIdea.trim(),
+
+      purpose:
+        parsed.purpose.trim(),
+
+      keyConcepts:
+        parsed.keyConcepts.map(
+          item => item.trim()
+        ),
+
+      possibleDirections:
+        parsed.possibleDirections.map(
+          item => item.trim()
+        ),
+    }
   }
+
+  // ACTION 3: CREATE OUTLINE
+  if (action === 'create-outline') {
+    if (
+      !Array.isArray(parsed.outline) ||
+      !parsed.outline.every(
+        section =>
+          section &&
+          typeof section.heading === 'string' &&
+          Array.isArray(section.keyPoints) &&
+          section.keyPoints.every(
+            point => typeof point === 'string'
+          )
+      )
+    ) {
+      throw new Error(
+        'REALM AI response is missing valid outline sections.'
+      )
+    }
+
+    return {
+      outline: parsed.outline.map(
+        section => ({
+          heading: section.heading.trim(),
+
+          keyPoints: section.keyPoints.map(
+            point => point.trim()
+          ),
+        })
+      ),
+    }
+  }
+
+  throw new Error(
+    'Unsupported Creation AI assistance action.'
+  )
 }
 
+
 // Creation AI Assist endpoint
-app.post(
+ app.post(
   '/api/ai/assist-creation',
   async (req, res) => {
     try {
-      const {
+           const {
+        action = 'improve-writing',
         title = '',
         description = '',
         world = null,
       } = req.body
+
+      const allowedActions = [
+        'improve-writing',
+        'develop-idea',
+        'create-outline',
+      ]
+
+      if (!allowedActions.includes(action)) {
+        return res.status(400).json({
+          error: 'Invalid Creation AI assistance action.',
+        })
+      }
 
       const trimmedTitle =
         title.trim()
@@ -2206,12 +2297,12 @@ WORLD CONTEXT:
 No World information is available.
 `
 
-      const assistPrompt = `
+
+const assistPrompt = `
 You are REALM AI assisting a user who is creating
 or editing a Creation on the REALM community platform.
 
-Your task is to help refine the user's existing
-Creation title and description.
+Your task depends on the selected assistance action.
 
 ${worldContext}
 
@@ -2228,38 +2319,104 @@ ${
         'Not provided'
       }
 
-RULES:
+GENERAL RULES:
 
-1. Preserve the user's original idea and meaning.
+1. Preserve the user's original idea and intent.
 
 2. Do not invent facts, achievements, statistics,
-   experiences, features, or claims.
+   experiences, features, partnerships, or claims.
 
-3. Do not introduce information that is not present
-   in the user's Creation or the supplied World context.
+3. Do not pretend to know information that was not
+   supplied by the user or included in the World context.
 
-4. Make the title clearer and more engaging without
-   changing what the Creation is about.
+4. Use the World context only when it is available
+   and relevant.
 
-5. Make the description clearer, more useful, and
-   easier to understand.
+5. Keep your assistance practical, relevant, and
+   appropriate for the user's Creation.
 
-6. Keep the suggested description concise.
+6. Return ONLY valid JSON.
 
-7. Return ONLY valid JSON.
+7. Do not use Markdown or commentary outside JSON.
 
-8. Do not use Markdown.
+8. Do not use asterisks or backticks in your response.
 
-9. Do not use asterisks, backticks, or commentary
-   outside the JSON.
+SELECTED ACTION: ${action}
 
-Return exactly this structure:
+${
+  action === 'improve-writing'
+    ? `
+ACTION: IMPROVE WRITING
+
+Refine the user's existing Creation title and description.
+
+- Make the title clearer and more engaging.
+- Improve the description's clarity and readability.
+- Preserve the original meaning.
+- Keep the suggested description concise.
+- Do not add unsupported information.
+
+Return exactly this JSON structure:
 
 {
   "suggestedTitle": "string",
   "suggestedDescription": "string"
 }
 `
+    : action === 'develop-idea'
+    ? `
+ACTION: DEVELOP IDEA
+
+Help the user develop their early Creation concept.
+
+Your task is to:
+- Explain the central idea more clearly.
+- Identify its main purpose based on the information provided.
+- Extract the important concepts already present.
+- Suggest possible directions the user could explore.
+
+Do not present suggestions as established facts.
+Clearly distinguish the user's original concept
+from possible future directions.
+
+Return exactly this JSON structure:
+
+{
+  "developedIdea": "string",
+  "purpose": "string",
+  "keyConcepts": ["string"],
+  "possibleDirections": ["string"]
+}
+`
+    : `
+ACTION: CREATE OUTLINE
+
+Create a structured outline for the user's Creation.
+
+Your task is to:
+- Organise the user's existing idea into logical sections.
+- Give each section a clear heading.
+- Provide relevant key points under each heading.
+- Make the outline practical and easy to follow.
+- Avoid introducing unsupported facts.
+
+The outline should help the user organise and develop
+their own Creation.
+
+Return exactly this JSON structure:
+
+{
+  "outline": [
+    {
+      "heading": "string",
+      "keyPoints": ["string"]
+    }
+  ]
+}
+`
+}
+`
+
 
       let lastError = null
 
@@ -2287,7 +2444,8 @@ Return exactly this structure:
           try {
             suggestions =
               parseCreationAIResponse(
-                response.text
+                response.text,
+                action
               )
           } catch (parseError) {
             console.error(
@@ -2301,13 +2459,7 @@ Return exactly this structure:
             })
           }
 
-          return res.json({
-            suggestedTitle:
-              suggestions.suggestedTitle,
-
-            suggestedDescription:
-              suggestions.suggestedDescription,
-          })
+          return res.json(suggestions)
         } catch (error) {
           lastError = error
 

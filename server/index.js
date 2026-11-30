@@ -1398,20 +1398,32 @@ Return exactly this structure:
       let lastError = null
 
       for (const model of MODELS) {
+
+        const modelStartTime = Date.now()
+
         try {
 
           const response =
-            await ai.models.generateContent({
-              model,
-              contents:
-                'Generate the World refinement suggestions now.',
-              config: {
-                systemInstruction:
-                  assistPrompt,
-                responseMimeType:
-                  'application/json',
-              },
-            })
+  await ai.models.generateContent({
+    model,
+    contents:
+      'Generate the World refinement suggestions now.',
+    config: {
+      systemInstruction:
+        assistPrompt,
+      responseMimeType:
+        'application/json',
+      thinkingConfig: {
+        thinkingLevel: 'low',
+      },
+    },
+    httpOptions: {
+      timeout: 45000,
+      retryOptions: {
+        attempts: 1,
+      },
+    },
+  })
 
       
 
@@ -1467,9 +1479,22 @@ Return exactly this structure:
               error.message
           )
 
+          const errorCode =
+            error?.code ||
+            error?.cause?.code
+
+          const retryableNetworkError = [
+            'UND_ERR_HEADERS_TIMEOUT',
+            'UND_ERR_CONNECT_TIMEOUT',
+            'UND_ERR_SOCKET',
+            'ECONNRESET',
+            'ETIMEDOUT',
+          ].includes(errorCode)
+
           if (
             error.status !== 503 &&
-            error.status !== 429
+            error.status !== 429 &&
+            !retryableNetworkError
           ) {
             throw error
           }
@@ -2057,16 +2082,14 @@ ${message}`
   for (const model of MODELS) {
     try {
       
-
-      const response =
-        await ai.models.generateContent({
-          model,
-          contents: fullMessage,
-          config: {
-            systemInstruction: prompt,
-          },
-        })
-
+const response =
+  await ai.models.generateContent({
+    model,
+    contents: fullMessage,
+    config: {
+      systemInstruction: prompt,
+    },
+  })
       
 
       return response.text
@@ -2141,6 +2164,7 @@ function parseCreationAIResponse(
   if (action === 'improve-writing') {
     if (
       typeof parsed.suggestedTitle !== 'string' ||
+      typeof parsed.suggestedExcerpt !== 'string' ||
       typeof parsed.suggestedDescription !== 'string'
     ) {
       throw new Error(
@@ -2148,9 +2172,23 @@ function parseCreationAIResponse(
       )
     }
 
+    const suggestedExcerpt =
+      parsed.suggestedExcerpt.trim()
+
+    if (
+      !suggestedExcerpt ||
+      suggestedExcerpt.length > 500
+    ) {
+      throw new Error(
+        'REALM AI returned an invalid excerpt. It must be between 1 and 500 characters.'
+      )
+    }
+
     return {
       suggestedTitle:
         parsed.suggestedTitle.trim(),
+
+      suggestedExcerpt,
 
       suggestedDescription:
         parsed.suggestedDescription.trim(),
@@ -2240,8 +2278,11 @@ function parseCreationAIResponse(
 }
 
 
+// Track models whose daily free-tier quota has been exhausted
+const dailyQuotaModels = new Set()
+
 // Creation AI Assist endpoint
- app.post(
+app.post(
   '/api/ai/assist-creation',
   async (req, res) => {
     try {
@@ -2348,18 +2389,32 @@ ${
     ? `
 ACTION: IMPROVE WRITING
 
-Refine the user's existing Creation title and description.
+Improve all three parts of the user's Creation:
 
-- Make the title clearer and more engaging.
-- Improve the description's clarity and readability.
+1. TITLE
+- Make the title clearer, more engaging and appropriate.
 - Preserve the original meaning.
-- Keep the suggested description concise.
+
+2. EXCERPT
+- Generate a separate, concise summary of the Creation.
+- This is a short preview that will appear on Creation cards.
+- Make it informative and engaging.
+- It must accurately represent the full content.
+- Do not simply repeat the title.
+- Keep it between 1 and 500 characters.
+
+3. FULL CONTENT
+- Improve the full content's clarity, structure and readability.
+- Preserve the original meaning and important details.
 - Do not add unsupported information.
+- Retain useful paragraphs, headings and bullet points where appropriate.
+- Do not replace the full content with a short summary.
 
 Return exactly this JSON structure:
 
 {
   "suggestedTitle": "string",
+  "suggestedExcerpt": "string",
   "suggestedDescription": "string"
 }
 `
@@ -2420,24 +2475,44 @@ Return exactly this JSON structure:
 
       let lastError = null
 
-      for (const model of MODELS) {
-        try {
+
+
+for (const model of MODELS) {
+  if (dailyQuotaModels.has(model)) {
+    console.log(
+      `Creation AI Assist: Skipping ${model} because its daily free-tier quota is exhausted.`
+    )
+    continue
+  }
+
+  const modelStartTime = Date.now()
+
+  try {
           
 
           const response =
-            await ai.models.generateContent({
-              model,
-              contents:
-                'Generate the Creation refinement suggestions now.',
-              config: {
-                systemInstruction:
-                  assistPrompt,
-                responseMimeType:
-                  'application/json',
-              },
-            })
-
+  await ai.models.generateContent({
+    model,
+    contents:
+      'Generate the Creation refinement suggestions now.',
+    config: {
+      systemInstruction:
+        assistPrompt,
+      responseMimeType:
+        'application/json',
+      thinkingConfig: {
+        thinkingLevel: 'low',
+      },
+    },
+    httpOptions: {
+      timeout: 45000,
+      retryOptions: {
+        attempts: 1,
+      },
+    },
+  })
           
+
 
           let suggestions
 
@@ -2459,9 +2534,48 @@ Return exactly this JSON structure:
             })
           }
 
-          return res.json(suggestions)
+          console.log(
+  `Creation AI Assist SUCCESS using ${model} in ${
+    ((Date.now() - modelStartTime) / 1000).toFixed(2)
+  } seconds`
+)
+
+return res.json(suggestions)
         } catch (error) {
           lastError = error
+
+          const errorMessage =
+  typeof error?.message === 'string'
+    ? error.message
+    : ''
+
+const dailyFreeTierQuotaExceeded =
+  error.status === 429 &&
+  (
+    errorMessage.includes(
+      'GenerateRequestsPerDayPerModel-FreeTier'
+    ) ||
+    errorMessage.includes(
+      'generate_content_free_tier_requests'
+    ) ||
+    errorMessage.includes(
+      'Generate content requests per day limit exceeded on Free Tier'
+    )
+  )
+
+if (dailyFreeTierQuotaExceeded) {
+  dailyQuotaModels.add(model)
+
+  console.warn(
+    `Creation AI Assist: Daily free-tier quota exhausted for ${model}. Trying the next fallback model.`
+  )
+}
+
+  console.log(
+  `Creation AI Assist ${model} took ${
+    ((Date.now() - modelStartTime) / 1000).toFixed(2)
+  } seconds`
+)
 
           console.error(
             `Gemini model ${model} failed for Creation AI Assist:`,
@@ -2469,21 +2583,61 @@ Return exactly this JSON structure:
               error.message
           )
 
+          const errorCode =
+            error?.code ||
+            error?.cause?.code
+
+          const retryableNetworkError = [
+            'UND_ERR_HEADERS_TIMEOUT',
+            'UND_ERR_CONNECT_TIMEOUT',
+            'UND_ERR_SOCKET',
+            'ECONNRESET',
+            'ETIMEDOUT',
+          ].includes(errorCode)
+
           if (
             error.status !== 503 &&
-            error.status !== 429
+            error.status !== 429 &&
+            !retryableNetworkError
           ) {
             throw error
           }
         }
       }
 
-      throw lastError
+if (dailyQuotaModels.size === MODELS.length) {
+  return res.status(429).json({
+    error:
+      'REALM AI has reached its daily free-tier request limit for all configured models. Please try again after Google resets the quota.',
+  })
+}
+
+throw lastError
     } catch (error) {
       console.error(
         'Creation AI Assist error:',
         error
       )
+
+      const errorCode =
+  error?.code ||
+  error?.cause?.code
+
+const networkTimeout =
+  [
+    'UND_ERR_HEADERS_TIMEOUT',
+    'UND_ERR_CONNECT_TIMEOUT',
+    'UND_ERR_SOCKET',
+    'ECONNRESET',
+    'ETIMEDOUT',
+  ].includes(errorCode)
+
+if (networkTimeout) {
+  return res.status(503).json({
+    error:
+      'REALM AI is experiencing a temporary connection issue. Please try again shortly.',
+  })
+}
 
       if (error.status === 429) {
         return res.status(429).json({

@@ -69,11 +69,18 @@ export default function CreationForm({
     creation?.title || ''
   )
 
-  const [description, setDescription] = useState(
+  const [excerpt, setExcerpt] = useState(
+  creation?.excerpt ||
     creation?.description ||
-      creation?.excerpt ||
-      ''
-  )
+    ''
+)
+
+const [content, setContent] = useState(
+  creation?.content ||
+    creation?.description ||
+    creation?.excerpt ||
+    ''
+)
 
   const [type, setType] = useState(
     creation?.type || 'project'
@@ -225,9 +232,9 @@ export default function CreationForm({
     setAiSuggestions(null)
 
     const trimmedTitle = title.trim()
-    const trimmedDescription = description.trim()
+    const trimmedContent = content.trim()
 
-    if (!trimmedTitle && !trimmedDescription) {
+    if (!trimmedTitle && !trimmedContent) {
       setAiError(
         'Add a title or description before asking AI to assist.'
       )
@@ -252,7 +259,7 @@ export default function CreationForm({
           body: JSON.stringify({
             action: aiAction,
             title: trimmedTitle,
-            description: trimmedDescription,
+            description: trimmedContent,
             world: selectedWorld || null,
           }),
         }
@@ -267,9 +274,12 @@ export default function CreationForm({
         )
       }
 
-      if (aiAction === 'improve-writing') {
+            if (aiAction === 'improve-writing') {
         if (
           typeof data?.suggestedTitle !== 'string' ||
+          typeof data?.suggestedExcerpt !== 'string' ||
+          data.suggestedExcerpt.trim().length < 1 ||
+          data.suggestedExcerpt.trim().length > 500 ||
           typeof data?.suggestedDescription !== 'string'
         ) {
           throw new Error(
@@ -327,11 +337,13 @@ export default function CreationForm({
     }
 
     if (
-      aiSuggestions.suggestedDescription
+      typeof aiSuggestions.suggestedExcerpt === 'string'
     ) {
-      setDescription(
-        aiSuggestions.suggestedDescription
-      )
+      setExcerpt(aiSuggestions.suggestedExcerpt)
+    }
+
+    if (aiSuggestions.suggestedDescription) {
+      setContent(aiSuggestions.suggestedDescription)
     }
 
     setAiSuggestions(null)
@@ -349,8 +361,8 @@ export default function CreationForm({
     setError('')
 
     const trimmedTitle = title.trim()
-    const trimmedDescription =
-      description.trim()
+    const trimmedExcerpt = excerpt.trim()
+    const trimmedContent = content.trim()
 
     if (
       trimmedTitle.length < 1 ||
@@ -402,8 +414,8 @@ export default function CreationForm({
             body: JSON.stringify({
               world_id: selectedWorld.id,
               title: trimmedTitle,
-              excerpt: trimmedDescription,
-              content: trimmedDescription,
+              excerpt: trimmedExcerpt,
+              content: trimmedContent,
               topics,
               visibility,
             }),
@@ -449,10 +461,8 @@ export default function CreationForm({
     credentials: 'include',
     body: JSON.stringify({
       title: trimmedTitle,
-      excerpt: trimmedDescription,
-      content:
-        creation?.content ||
-        trimmedDescription,
+      excerpt: trimmedExcerpt,
+      content: trimmedContent,
       topics,
       visibility,
     }),
@@ -663,29 +673,63 @@ onSuccess?.(updatedCreation)
         </div>
       )}
 
-      {/* Description */}
+
+  {/* Excerpt */}
       <div className="creation-form-field">
         <label
           className="creation-form-label"
-          htmlFor="creation-description"
+          htmlFor="creation-excerpt"
         >
-          Description
+          Excerpt
         </label>
 
         <textarea
-          id="creation-description"
+          id="creation-excerpt"
           className="creation-form-textarea"
-          value={description}
+          value={excerpt}
           onChange={(event) =>
-            setDescription(event.target.value)
+            setExcerpt(event.target.value)
           }
-          maxLength={2000}
-          rows={5}
-          placeholder="Describe your Creation"
+          maxLength={500}
+          rows={3}
+          placeholder="Write a short summary of your Creation"
         />
 
         <p className="creation-character-count">
-          {description.length}/2000
+          {excerpt.length}/500
+        </p>
+
+        <p className="creation-form-help">
+          This short preview appears on Creation cards.
+        </p>
+      </div>
+
+      {/* Full Content */}
+      <div className="creation-form-field">
+        <label
+          className="creation-form-label"
+          htmlFor="creation-content"
+        >
+          Full Content
+        </label>
+
+        <textarea
+          id="creation-content"
+          className="creation-form-textarea"
+          value={content}
+          onChange={(event) =>
+            setContent(event.target.value)
+          }
+          rows={10}
+          placeholder="Write the full content of your Creation"
+        />
+
+        <p className="creation-character-count">
+          {content.length} characters
+        </p>
+
+        <p className="creation-form-help">
+          Add your complete idea, article, project details or outline here.
         </p>
       </div>
 
@@ -832,7 +876,7 @@ onSuccess?.(updatedCreation)
 
           {aiAction === 'improve-writing' && (
             <>
-              <div className="creation-ai-suggestion-field">
+                           <div className="creation-ai-suggestion-field">
                 <span>Suggested title</span>
 
                 <p>
@@ -842,11 +886,20 @@ onSuccess?.(updatedCreation)
               </div>
 
               <div className="creation-ai-suggestion-field">
-                <span>Suggested description</span>
+                <span>Suggested excerpt</span>
+
+                <p>
+                  {aiSuggestions.suggestedExcerpt ||
+                    'No excerpt suggestion provided.'}
+                </p>
+              </div>
+
+              <div className="creation-ai-suggestion-field">
+                <span>Suggested full content</span>
 
                 <p>
                   {aiSuggestions.suggestedDescription ||
-                    'No description suggestion provided.'}
+                    'No full content suggestion provided.'}
                 </p>
               </div>
 
@@ -911,24 +964,28 @@ onSuccess?.(updatedCreation)
 
 onClick={() => {
   const developedContent = [
-    'DEVELOPED CONCEPT',
-    aiSuggestions.developedIdea,
-    '',
-    'PURPOSE',
-    aiSuggestions.purpose,
-    '',
-    'KEY CONCEPTS',
-    ...aiSuggestions.keyConcepts.map(
-      (concept) => `- ${concept}`
-    ),
-    '',
-    'POSSIBLE DIRECTIONS',
-    ...aiSuggestions.possibleDirections.map(
-      (direction) => `- ${direction}`
-    ),
-  ].join('\n')
+  '## DEVELOPED CONCEPT',
+  '',
+  aiSuggestions.developedIdea,
+  '',
+  '## PURPOSE',
+  '',
+  aiSuggestions.purpose,
+  '',
+  '## KEY CONCEPTS',
+  '',
+  ...aiSuggestions.keyConcepts.map(
+    (concept) => `- ${concept}`
+  ),
+  '',
+  '## POSSIBLE DIRECTIONS',
+  '',
+  ...aiSuggestions.possibleDirections.map(
+    (direction) => `- ${direction}`
+  ),
+].join('\n')
 
-  setDescription(developedContent)
+  setContent(developedContent)
   setAiSuggestions(null)
   setAiError('')
 }}
@@ -980,13 +1037,13 @@ onClick={() => {
                       aiSuggestions.outline
                         .map(
                           (section) =>
-                            `${section.heading}\n${section.keyPoints
+                            `## ${section.heading}\n\n${section.keyPoints
                               .map((point) => `- ${point}`)
                               .join('\n')}`
-                        )
-                        .join('\n\n')
+                      )
+                      .join('\n\n')
 
-                    setDescription(formattedOutline)
+                    setContent(formattedOutline)
                     setAiSuggestions(null)
                     setAiError('')
                   }}

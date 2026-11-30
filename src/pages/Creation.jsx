@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Pencil } from 'lucide-react'
+import ReactMarkdown from 'react-markdown'
 
 function Creation() {
   const { slug } = useParams()
@@ -236,7 +237,9 @@ const worldSlug =
           </p>
 
           <div className="creation-content">
-            <p>{creation.content}</p>
+            <ReactMarkdown>
+              {creation.content || ''}
+            </ReactMarkdown>
           </div>
 
           <div className="creation-engagement">

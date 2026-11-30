@@ -1796,9 +1796,39 @@ button {
 }
 
 .creation-content p {
-  margin: 0;
+  margin: 0 0 22px;
 }
 
+.creation-content h1,
+.creation-content h2,
+.creation-content h3 {
+  color: #f0f1f4;
+  line-height: 1.4;
+  margin: 30px 0 14px;
+}
+
+.creation-content h2 {
+  font-size: 23px;
+}
+
+.creation-content h3 {
+  font-size: 19px;
+}
+
+.creation-content ul,
+.creation-content ol {
+  padding-left: 28px;
+  margin: 12px 0 24px;
+}
+
+.creation-content li {
+  padding-left: 5px;
+  margin-bottom: 8px;
+}
+
+.creation-content li::marker {
+  color: #2a9d8f;
+}
 .creation-engagement {
   display: flex;
   align-items: center;

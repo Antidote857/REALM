@@ -1357,35 +1357,49 @@ ${
         'Not provided'
       }
 
+
 RULES:
 
-1. Preserve the user's original idea and meaning.
+1. Preserve the user's original idea, meaning, and intended identity.
 
-2. Do not invent facts, achievements, statistics,
-   experiences, members, partnerships, features,
-   organizations, or claims.
+2. Do not invent facts, achievements, statistics, experiences,
+   members, partnerships, features, organizations, audiences,
+   activities, or claims.
 
-3. Do not introduce information that is not present
-   in the user's World name or description.
+3. Do not introduce information that is not reasonably supported
+   by the supplied World name or description.
 
-4. Make the World name clearer, distinctive, and
-   engaging without changing what the World is about.
+4. Preserve meaningful numbers, acronyms, identifiers, and
+   distinctive wording in the original name. Do not remove or
+   replace them merely to make the name sound more generic.
 
-5. Make the description clearer, useful, and easy
-   to understand.
+5. Make the World name clearer and more engaging without changing
+   its subject or identity.
 
-6. Keep the suggested description concise.
+6. The suggested name must contain between 3 and 60 characters.
 
-7. The World should be described as a community,
-   space, or environment where people can gather
-   around the idea expressed by the user.
+7. Make the description clear, useful, concise, and faithful to
+   the user's original meaning.
 
-8. Return ONLY valid JSON.
+8. The suggested description must contain between 1 and 500
+   characters.
 
-9. Do not use Markdown.
+9. If only a name is supplied, create a conservative description
+   based on that name. Do not assume a particular audience,
+   membership, activity, or purpose that the name does not imply.
 
-10. Do not use asterisks, backticks, or commentary
-    outside the JSON.
+10. If only a description is supplied, suggest a suitable name
+    based on its central subject.
+
+11. Describe the World as a community or space where appropriate,
+    without adding unsupported details.
+
+12. Return ONLY valid JSON.
+
+13. Do not use Markdown.
+
+14. Do not use asterisks, backticks, or commentary outside JSON.
+
 
 Return exactly this structure:
 
@@ -1398,58 +1412,76 @@ Return exactly this structure:
       let lastError = null
 
       for (const model of MODELS) {
+        if (dailyQuotaModels.has(model)) {
+          console.log(
+            `World AI Assist: Skipping ${model} because its daily free-tier quota is exhausted.`
+          )
+          continue
+        }
 
         const modelStartTime = Date.now()
 
         try {
-
           const response =
-  await ai.models.generateContent({
-    model,
-    contents:
-      'Generate the World refinement suggestions now.',
-    config: {
-      systemInstruction:
-        assistPrompt,
-      responseMimeType:
-        'application/json',
-      thinkingConfig: {
-        thinkingLevel: 'low',
-      },
-    },
-    httpOptions: {
-      timeout: 45000,
-      retryOptions: {
-        attempts: 1,
-      },
-    },
-  })
-
-      
+            await ai.models.generateContent({
+              model,
+              contents:
+                'Generate the World refinement suggestions now.',
+              config: {
+                systemInstruction: assistPrompt,
+                responseMimeType: 'application/json',
+                thinkingConfig: {
+                  thinkingLevel: 'low',
+                },
+              },
+              httpOptions: {
+                timeout: 45000,
+                retryOptions: {
+                  attempts: 1,
+                },
+              },
+            })
 
           let suggestions
 
           try {
-            const parsed =
-              JSON.parse(response.text)
+            const parsed = JSON.parse(response.text)
 
             if (
-              typeof parsed.suggestedName !==
-                'string' ||
-              typeof parsed.suggestedDescription !==
-                'string'
+              !parsed ||
+              typeof parsed.suggestedName !== 'string' ||
+              typeof parsed.suggestedDescription !== 'string'
             ) {
               throw new Error(
                 'REALM AI response is missing required fields.'
               )
             }
 
-            suggestions = {
-              suggestedName:
-                parsed.suggestedName.trim(),
+            const suggestedName = parsed.suggestedName.trim()
+            const suggestedDescription =
+              parsed.suggestedDescription.trim()
 
-              suggestedDescription:
-                parsed.suggestedDescription.trim(),
+            if (
+              suggestedName.length < 3 ||
+              suggestedName.length > 60
+            ) {
+              throw new Error(
+                'Suggested World name must contain between 3 and 60 characters.'
+              )
+            }
+
+            if (
+              suggestedDescription.length < 1 ||
+              suggestedDescription.length > 500
+            ) {
+              throw new Error(
+                'Suggested World description must contain between 1 and 500 characters.'
+              )
+            }
+
+            suggestions = {
+              suggestedName,
+              suggestedDescription,
             }
           } catch (parseError) {
             console.error(
@@ -1463,25 +1495,60 @@ Return exactly this structure:
             })
           }
 
-          return res.json({
-            suggestedName:
-              suggestions.suggestedName,
+          console.log(
+            `World AI Assist SUCCESS using ${model} in ${
+              ((Date.now() - modelStartTime) / 1000).toFixed(2)
+            } seconds`
+          )
 
+          return res.json({
+            suggestedName: suggestions.suggestedName,
             suggestedDescription:
               suggestions.suggestedDescription,
           })
         } catch (error) {
           lastError = error
 
+          const errorMessage =
+            typeof error?.message === 'string'
+              ? error.message
+              : ''
+
+          const dailyFreeTierQuotaExceeded =
+            error.status === 429 &&
+            (
+              errorMessage.includes(
+                'GenerateRequestsPerDayPerModel-FreeTier'
+              ) ||
+              errorMessage.includes(
+                'generate_content_free_tier_requests'
+              ) ||
+              errorMessage.includes(
+                'Generate content requests per day limit exceeded on Free Tier'
+              )
+            )
+
+          if (dailyFreeTierQuotaExceeded) {
+            dailyQuotaModels.add(model)
+
+            console.warn(
+              `World AI Assist: Daily free-tier quota exhausted for ${model}. Trying the next fallback model.`
+            )
+          }
+
+          console.log(
+            `World AI Assist ${model} took ${
+              ((Date.now() - modelStartTime) / 1000).toFixed(2)
+            } seconds`
+          )
+
           console.error(
             `Gemini model ${model} failed for World AI Assist:`,
-            error.status ||
-              error.message
+            error.status || error.message
           )
 
           const errorCode =
-            error?.code ||
-            error?.cause?.code
+            error?.code || error?.cause?.code
 
           const retryableNetworkError = [
             'UND_ERR_HEADERS_TIMEOUT',
@@ -1501,7 +1568,15 @@ Return exactly this structure:
         }
       }
 
+      if (dailyQuotaModels.size === MODELS.length) {
+        return res.status(429).json({
+          error:
+            'REALM AI has reached its daily free-tier request limit for all configured models. Please try again after Google resets the quota.',
+        })
+      }
+
       throw lastError
+
     } catch (error) {
       console.error(
         'World AI Assist error:',
@@ -2112,6 +2187,7 @@ const response =
 
   throw lastError
 }
+
 
 // Safely parse and validate Creation AI Assist responses
 

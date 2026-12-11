@@ -6178,9 +6178,70 @@ button {
 
 .world-ai-assist-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 20px;
+}
+
+.world-ai-assist-button {
+  margin-top: 2px;
+}
+
+.world-ai-assistance-type {
+  width: 100%;
+  max-width: 440px;
+  margin-top: 14px;
+}
+
+.world-ai-assistance-type .world-form-label {
+  margin-bottom: 7px;
+  font-size: 12px;
+}
+
+.world-ai-assistance-select {
+  display: block;
+  width: 100%;
+  padding: 11px 12px;
+
+  border: 1px solid rgba(139, 92, 246, 0.3);
+  border-radius: 9px;
+
+  background: rgba(12, 12, 20, 0.75);
+  color: rgba(255, 255, 255, 0.92);
+
+  font-family: inherit;
+  font-size: 13px;
+
+  cursor: pointer;
+  outline: none;
+
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.world-ai-assistance-select:hover:not(:disabled) {
+  border-color: rgba(139, 92, 246, 0.55);
+}
+
+.world-ai-assistance-select:focus {
+  border-color: rgba(139, 92, 246, 0.75);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12);
+}
+
+.world-ai-assistance-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.world-ai-assistance-select option {
+  background: #171521;
+  color: #ffffff;
+}
+
+.world-ai-assistance-type .world-form-help {
+  margin-top: 8px;
+  line-height: 1.5;
 }
 
 .world-ai-assist-header .world-form-label {

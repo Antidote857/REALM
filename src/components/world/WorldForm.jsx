@@ -36,6 +36,7 @@ export default function WorldForm({
   const [slugStatus, setSlugStatus] = useState(null)
 
   const [aiLoading, setAiLoading] = useState(false)
+  const [assistanceType, setAssistanceType] = useState('improve-writing')
   const [aiError, setAiError] = useState('')
   const [aiSuggestions, setAiSuggestions] = useState(null)
 
@@ -125,6 +126,7 @@ export default function WorldForm({
           body: JSON.stringify({
             name: trimmedName,
             description: trimmedDescription,
+            assistanceType,
           }),
         }
       )
@@ -508,9 +510,44 @@ export default function WorldForm({
             </span>
 
             <p className="world-form-help">
-              Get help refining your World name
-              and description.
+              Choose how REALM AI should help with your World.
             </p>
+
+            <div className="world-ai-assistance-type">
+              <label
+                htmlFor="world-ai-assistance-type"
+                className="world-form-label"
+              >
+                Assistance type
+              </label>
+
+              <select
+                id="world-ai-assistance-type"
+                value={assistanceType}
+                onChange={(event) => {
+                  setAssistanceType(event.target.value)
+                  setAiSuggestions(null)
+                  setAiError('')
+                }}
+                disabled={aiLoading || loading}
+                className="world-ai-assistance-select"
+              >
+                <option value="improve-writing">Improve Writing</option>
+                <option value="develop-idea">Develop Idea</option>
+                <option value="create-description">Create Description</option>
+                <option value="suggest-names">Suggest Names</option>
+              </select>
+
+              <p className="world-form-help">
+                {assistanceType === 'improve-writing'
+                  ? 'Improve both the World name and description while preserving your original intent.'
+                  : assistanceType === 'develop-idea'
+                    ? 'Make your World concept clearer and more fully expressed without inventing details.'
+                    : assistanceType === 'create-description'
+                      ? 'Focus on creating or improving the description while keeping your World name unchanged.'
+                      : 'Explore better World names while keeping your existing description unchanged.'}
+              </p>
+            </div>
           </div>
 
           <button

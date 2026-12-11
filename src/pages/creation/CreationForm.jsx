@@ -289,9 +289,21 @@ const [content, setContent] = useState(
       } else if (aiAction === 'develop-idea') {
         if (
           typeof data?.developedIdea !== 'string' ||
+          !data.developedIdea.trim() ||
           typeof data?.purpose !== 'string' ||
+          !data.purpose.trim() ||
           !Array.isArray(data?.keyConcepts) ||
-          !Array.isArray(data?.possibleDirections)
+          data.keyConcepts.length === 0 ||
+          !data.keyConcepts.every(
+            (concept) =>
+              typeof concept === 'string' && concept.trim()
+          ) ||
+          !Array.isArray(data?.possibleDirections) ||
+          data.possibleDirections.length === 0 ||
+          !data.possibleDirections.every(
+            (direction) =>
+              typeof direction === 'string' && direction.trim()
+          )
         ) {
           throw new Error(
             'REALM AI returned an invalid idea development response.'
@@ -300,11 +312,18 @@ const [content, setContent] = useState(
       } else if (aiAction === 'create-outline') {
         if (
           !Array.isArray(data?.outline) ||
+          data.outline.length === 0 ||
           !data.outline.every(
             (section) =>
               section &&
               typeof section.heading === 'string' &&
-              Array.isArray(section.keyPoints)
+              section.heading.trim() &&
+              Array.isArray(section.keyPoints) &&
+              section.keyPoints.length > 0 &&
+              section.keyPoints.every(
+                (point) =>
+                  typeof point === 'string' && point.trim()
+              )
           )
         ) {
           throw new Error(

@@ -1444,7 +1444,7 @@ OUTPUT RULES:
       let lastError = null
 
       for (const model of MODELS) {
-        if (dailyQuotaModels.has(model)) {
+        if (isDailyQuotaExhausted(model)) {
           console.log(
             `World AI Assist: Skipping ${model} because its daily free-tier quota is exhausted.`
           )
@@ -1570,7 +1570,7 @@ OUTPUT RULES:
             )
 
           if (dailyFreeTierQuotaExceeded) {
-            dailyQuotaModels.add(model)
+            markDailyQuotaExhausted(model)
 
             console.warn(
               `World AI Assist: Daily free-tier quota exhausted for ${model}. Trying the next fallback model.`
@@ -1609,7 +1609,7 @@ OUTPUT RULES:
         }
       }
 
-      if (dailyQuotaModels.size === MODELS.length) {
+      if (areAllModelsDailyQuotaExhausted()) {
         return res.status(429).json({
           error:
             'REALM AI has reached its daily free-tier request limit for all configured models. Please try again after Google resets the quota.',
@@ -1638,6 +1638,23 @@ OUTPUT RULES:
         })
       }
 
+      const errorCode =
+        error?.code || error?.cause?.code
+
+      const networkFailure = [
+        'UND_ERR_HEADERS_TIMEOUT',
+        'UND_ERR_CONNECT_TIMEOUT',
+        'UND_ERR_SOCKET',
+        'ECONNRESET',
+        'ETIMEDOUT',
+      ].includes(errorCode)
+
+      if (networkFailure) {
+        return res.status(503).json({
+          error:
+            'REALM AI is temporarily unavailable due to a network issue. Please try again shortly.',
+        })
+      }
       return res.status(500).json({
         error:
           'REALM AI could not assist with this World. Please try again.',
@@ -2199,13 +2216,19 @@ ${message}`
     try {
       
 const response =
-  await ai.models.generateContent({
-    model,
-    contents: fullMessage,
-    config: {
-      systemInstruction: prompt,
-    },
-  })
+        await ai.models.generateContent({
+          model,
+          contents: fullMessage,
+          config: {
+            systemInstruction: prompt,
+          },
+          httpOptions: {
+            timeout: 45000,
+            retryOptions: {
+              attempts: 1,
+            },
+          },
+        })
       
 
       return response.text
@@ -2217,9 +2240,21 @@ const response =
         error.status || error.message
       )
 
+      const errorCode =
+        error?.code || error?.cause?.code
+
+      const retryableNetworkError = [
+        'UND_ERR_HEADERS_TIMEOUT',
+        'UND_ERR_CONNECT_TIMEOUT',
+        'UND_ERR_SOCKET',
+        'ECONNRESET',
+        'ETIMEDOUT',
+      ].includes(errorCode)
+
       if (
         error.status !== 503 &&
-        error.status !== 429
+        error.status !== 429 &&
+        !retryableNetworkError
       ) {
         throw error
       }
@@ -2395,8 +2430,90 @@ function parseCreationAIResponse(
 }
 
 
-// Track models whose daily free-tier quota has been exhausted
-const dailyQuotaModels = new Set()
+// Track daily free-tier quota exhaustion until the next
+// midnight in Google's Pacific Time quota timezone.
+const dailyQuotaModels = new Map()
+
+const pacificDateTimeFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: 'numeric',
+  second: 'numeric',
+  hourCycle: 'h23',
+})
+
+function getNextPacificMidnight(now = new Date()) {
+  const currentParts = Object.fromEntries(
+    pacificDateTimeFormatter
+      .formatToParts(now)
+      .filter(part => part.type !== 'literal')
+      .map(({ type, value }) => [type, value])
+  )
+
+  const nextCalendarDay = new Date(
+    Date.UTC(
+      Number(currentParts.year),
+      Number(currentParts.month) - 1,
+      Number(currentParts.day) + 1
+    )
+  )
+
+  const targetUtc = Date.UTC(
+    nextCalendarDay.getUTCFullYear(),
+    nextCalendarDay.getUTCMonth(),
+    nextCalendarDay.getUTCDate()
+  )
+
+  const pacificPartsAtTarget = Object.fromEntries(
+    pacificDateTimeFormatter
+      .formatToParts(new Date(targetUtc))
+      .filter(part => part.type !== 'literal')
+      .map(({ type, value }) => [type, value])
+  )
+
+  const pacificTimeAsUtc = Date.UTC(
+    Number(pacificPartsAtTarget.year),
+    Number(pacificPartsAtTarget.month) - 1,
+    Number(pacificPartsAtTarget.day),
+    Number(pacificPartsAtTarget.hour),
+    Number(pacificPartsAtTarget.minute),
+    Number(pacificPartsAtTarget.second)
+  )
+
+  const pacificOffset = pacificTimeAsUtc - targetUtc
+
+  return new Date(targetUtc - pacificOffset)
+}
+
+function isDailyQuotaExhausted(model) {
+  const resetAt = dailyQuotaModels.get(model)
+
+  if (!resetAt) {
+    return false
+  }
+
+  if (Date.now() >= resetAt) {
+    dailyQuotaModels.delete(model)
+    return false
+  }
+
+  return true
+}
+
+function markDailyQuotaExhausted(model) {
+  const resetAt = getNextPacificMidnight()
+
+  dailyQuotaModels.set(model, resetAt.getTime())
+
+  return resetAt
+}
+
+function areAllModelsDailyQuotaExhausted() {
+  return MODELS.every(model => isDailyQuotaExhausted(model))
+}
 
 // Creation AI Assist endpoint
 app.post(
@@ -2595,7 +2712,7 @@ Return exactly this JSON structure:
 
 
 for (const model of MODELS) {
-  if (dailyQuotaModels.has(model)) {
+  if (isDailyQuotaExhausted(model)) {
     console.log(
       `Creation AI Assist: Skipping ${model} because its daily free-tier quota is exhausted.`
     )
@@ -2681,7 +2798,7 @@ const dailyFreeTierQuotaExceeded =
   )
 
 if (dailyFreeTierQuotaExceeded) {
-  dailyQuotaModels.add(model)
+  markDailyQuotaExhausted(model)
 
   console.warn(
     `Creation AI Assist: Daily free-tier quota exhausted for ${model}. Trying the next fallback model.`
@@ -2722,7 +2839,7 @@ if (dailyFreeTierQuotaExceeded) {
         }
       }
 
-if (dailyQuotaModels.size === MODELS.length) {
+if (areAllModelsDailyQuotaExhausted()) {
   return res.status(429).json({
     error:
       'REALM AI has reached its daily free-tier request limit for all configured models. Please try again after Google resets the quota.',
@@ -2913,6 +3030,23 @@ app.post(
         })
       }
 
+      const errorCode =
+        error?.code || error?.cause?.code
+
+      const networkFailure = [
+        'UND_ERR_HEADERS_TIMEOUT',
+        'UND_ERR_CONNECT_TIMEOUT',
+        'UND_ERR_SOCKET',
+        'ECONNRESET',
+        'ETIMEDOUT',
+      ].includes(errorCode)
+
+      if (networkFailure) {
+        return res.status(503).json({
+          error:
+            'REALM AI is temporarily unavailable due to a network issue. Please try again shortly.',
+        })
+      }
       return res.status(500).json({
         error:
           'REALM AI encountered an unexpected error. Please try again.',

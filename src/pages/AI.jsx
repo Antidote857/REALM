@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getAIContext } from '../utils/aiContext'
-import { buildREALMPrompt } from '../utils/aiPrompt'
 
 function AI() {
   const [searchParams] = useSearchParams()
@@ -123,12 +122,6 @@ function AI() {
     currentUser
   )
 
-  const realmPrompt = buildREALMPrompt(
-    searchParams,
-    worlds,
-    creations,
-    currentUser
-  )
 
   useEffect(() => {
     let isActive = true
@@ -148,7 +141,10 @@ function AI() {
       try {
         if (savedConversationId) {
           const response = await fetch(
-            `http://localhost:3001/api/conversations/${savedConversationId}`
+            `http://localhost:3001/api/conversations/${savedConversationId}`,
+            {
+              credentials: 'include',
+            }
           )
 
           if (response.ok) {
@@ -176,6 +172,7 @@ function AI() {
           'http://localhost:3001/api/conversations',
           {
             method: 'POST',
+            credentials: 'include',
             headers: {
               'Content-Type': 'application/json',
             },
@@ -251,15 +248,13 @@ function AI() {
         'http://localhost:3001/api/ai',
         {
           method: 'POST',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            prompt: realmPrompt,
             message: trimmedMessage,
             conversationId,
-            contextKey:
-              contextKey || 'global',
           }),
         }
       )
@@ -272,10 +267,19 @@ function AI() {
         )
       }
 
+      if (
+        typeof data.response !== 'string' ||
+        !data.response.trim()
+      ) {
+        throw new Error(
+          'REALM AI returned an invalid response.'
+        )
+      }
+
       const assistantMessage = {
         id: Date.now() + 1,
         role: 'assistant',
-        content: data.response,
+        content: data.response.trim(),
       }
 
       setMessages((currentMessages) => [
@@ -323,7 +327,7 @@ function AI() {
     <main className="ai-page">
       <section className="ai-hero">
         <span className="eyebrow">
-          {aiContext.label} · REALM AI
+          {aiContext.label} &middot; REALM AI
         </span>
 
         <h1>{aiContext.title}</h1>
@@ -352,7 +356,7 @@ function AI() {
         <div className="ai-conversation">
           {messages.length === 0 ? (
             <div className="ai-empty-state">
-              <span className="ai-mark">✦</span>
+              <span className="ai-mark">&#10022;</span>
 
               <h2>What do you want to explore?</h2>
 
@@ -415,15 +419,6 @@ function AI() {
         </form>
       </section>
 
-      <section className="ai-debug">
-        <div className="ai-debug-header">
-          <span>DEVELOPMENT CONTEXT</span>
-
-          <strong>REALM AI PROMPT</strong>
-        </div>
-
-        <pre>{realmPrompt}</pre>
-      </section>
 
       <section className="ai-navigation">
         <span>EXPLORE AI</span>

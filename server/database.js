@@ -136,4 +136,21 @@ if (!hasContextKey) {
   )
 }
 
+const hasConversationUserId = conversationColumns.some(
+  (column) => column.name === 'user_id'
+)
+
+if (!hasConversationUserId) {
+  db.exec(`
+    ALTER TABLE conversations
+    ADD COLUMN user_id TEXT
+    REFERENCES users(id)
+    ON DELETE CASCADE
+  `)
+
+  console.log(
+    'REALM database migration: added conversations.user_id'
+  )
+}
+
 export default db

@@ -5,6 +5,12 @@ import crypto from 'crypto'
 import { promisify } from 'util'
 import { GoogleGenAI } from '@google/genai'
 import db from './database.js'
+import {
+  loadAIContext,
+  parseContextKey,
+  InvalidAIContextError,
+} from './aiContext.js'
+import { buildREALMPrompt } from './aiPrompt.js'
 
 dotenv.config()
 
@@ -316,7 +322,7 @@ app.post('/api/worlds', (req, res) => {
       description = '',
       category = 'Community',
       visibility = 'public',
-    } = req.body
+    } = req.body || {}
 
     const trimmedName = String(name || '').trim()
     const trimmedDescription =
@@ -847,7 +853,7 @@ app.post('/api/creations', (req, res) => {
       content = '',
       topics = [],
       visibility = 'public',
-    } = req.body
+    } = req.body || {}
 
     const trimmedTitle =
       String(title || '').trim()
@@ -1111,7 +1117,7 @@ app.put('/api/creations/:id', (req, res) => {
       content = '',
       topics = [],
       visibility = 'public',
-    } = req.body
+    } = req.body || {}
 
     const trimmedTitle =
       String(title || '').trim()
@@ -1320,7 +1326,7 @@ app.post(
         name = '',
         description = '',
         assistanceType = 'improve-writing',
-      } = req.body
+      } = req.body || {}
 
       const allowedAssistanceTypes = [
         'improve-writing',
@@ -1759,7 +1765,7 @@ app.post('/api/auth/register', async (req, res) => {
       displayName = '',
       email = '',
       password = '',
-    } = req.body
+    } = req.body || {}
 
     const normalizedUsername =
       username.trim().toLowerCase()
@@ -1937,7 +1943,7 @@ app.post('/api/auth/login', async (req, res) => {
     const {
       identifier,
       password,
-    } = req.body
+    } = req.body || {}
 
     // Validate required fields
     if (
@@ -2062,9 +2068,19 @@ app.post('/api/auth/login', async (req, res) => {
 // Create a new conversation
 app.post('/api/conversations', (req, res) => {
   try {
+    const user = getAuthenticatedUser(req)
+
+    if (!user) {
+      return res.status(401).json({
+        error: 'Authentication required.',
+      })
+    }
+
     const {
       contextKey = 'global',
-    } = req.body
+    } = req.body || {}
+
+    parseContextKey(contextKey)
 
     const conversationId =
       crypto.randomUUID()
@@ -2076,13 +2092,15 @@ app.post('/api/conversations', (req, res) => {
       INSERT INTO conversations (
         id,
         context_key,
+        user_id,
         created_at,
         updated_at
       )
-      VALUES (?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?)
     `).run(
       conversationId,
       contextKey,
+      user.id,
       now,
       now
     )
@@ -2091,6 +2109,12 @@ app.post('/api/conversations', (req, res) => {
       conversationId,
     })
   } catch (error) {
+    if (error instanceof InvalidAIContextError) {
+      return res.status(400).json({
+        error: 'Invalid conversation context.',
+      })
+    }
+
     console.error(
       'Conversation creation error:',
       error
@@ -2102,12 +2126,19 @@ app.post('/api/conversations', (req, res) => {
     })
   }
 })
-
 // Retrieve a conversation and its messages
 app.get(
   '/api/conversations/:conversationId',
   (req, res) => {
     try {
+      const user = getAuthenticatedUser(req)
+
+      if (!user) {
+        return res.status(401).json({
+          error: 'Authentication required.',
+        })
+      }
+
       const conversation = db.prepare(`
         SELECT
           id,
@@ -2115,8 +2146,10 @@ app.get(
           updated_at
         FROM conversations
         WHERE id = ?
+          AND user_id = ?
       `).get(
-        req.params.conversationId
+        req.params.conversationId,
+        user.id
       )
 
       if (!conversation) {
@@ -2147,7 +2180,7 @@ app.get(
         updatedAt:
           conversation.updated_at,
       })
-    } catch (error) {
+  } catch (error) {
       console.error(
         'Conversation retrieval error:',
         error
@@ -2160,7 +2193,6 @@ app.get(
     }
   }
 )
-
 // Gemini model fallback list
 const MODELS = [
   'gemini-3.6-flash',
@@ -2525,7 +2557,7 @@ app.post(
         title = '',
         description = '',
         world = null,
-      } = req.body
+      } = req.body || {}
 
       const allowedActions = [
         'improve-writing',
@@ -2900,117 +2932,195 @@ app.post(
   '/api/ai',
   async (req, res) => {
     try {
-      const {
-        prompt,
-        message,
-        conversationId,
-        contextKey = 'global',
-      } = req.body
+      const user = getAuthenticatedUser(req)
 
-      if (!prompt || !message) {
-        return res.status(400).json({
-          error:
-            'Prompt and message are required.',
+      if (!user) {
+        return res.status(401).json({
+          error: 'Authentication required.',
         })
       }
 
-      if (!conversationId) {
+      const { message, conversationId } = req.body || {}
+
+      if (
+        typeof message !== 'string' ||
+        !message.trim() ||
+        message.length > 10000
+      ) {
         return res.status(400).json({
           error:
-            'Conversation ID is required.',
-        })
-      }
-
-      const conversation = db.prepare(`
-        SELECT
-          id,
-          context_key,
-          created_at,
-          updated_at
-        FROM conversations
-        WHERE id = ?
-      `).get(conversationId)
-
-      if (!conversation) {
-        return res.status(404).json({
-          error:
-            'Conversation not found.',
+            'Message must be between 1 and 10,000 characters.',
         })
       }
 
       if (
-        conversation.context_key !==
-        contextKey
+        typeof conversationId !== 'string' ||
+        !conversationId.trim() ||
+        conversationId.length > 150
       ) {
-        return res.status(409).json({
-          error:
-            'This conversation belongs to a different REALM AI context.',
+        return res.status(400).json({
+          error: 'A valid conversation ID is required.',
         })
       }
 
-      const history = db.prepare(`
+      const trimmedMessage = message.trim()
+
+      const conversation = db.prepare(`
+        SELECT
+          id,
+          context_key
+        FROM conversations
+        WHERE id = ?
+          AND user_id = ?
+      `).get(
+        conversationId,
+        user.id
+      )
+
+      if (!conversation) {
+        return res.status(404).json({
+          error: 'Conversation not found.',
+        })
+      }
+
+      let contextData
+
+      try {
+        contextData = loadAIContext(
+          conversation.context_key,
+          user
+        )
+      } catch (error) {
+        if (error instanceof InvalidAIContextError) {
+          return res.status(400).json({
+            error:
+              'This conversation has an invalid REALM AI context.',
+          })
+        }
+
+        throw error
+      }
+
+      if (!contextData) {
+        return res.status(404).json({
+          error:
+            'The requested REALM context is unavailable.',
+        })
+      }
+
+      const systemPrompt = buildREALMPrompt(contextData)
+
+      const recentHistory = db.prepare(`
         SELECT
           role,
           content,
           created_at
         FROM messages
         WHERE conversation_id = ?
-        ORDER BY id ASC
-      `).all(conversationId)
+        ORDER BY id DESC
+        LIMIT 20
+      `).all(conversationId).reverse()
 
-      const response =
-        await generateWithFallback(
-          prompt,
-          message,
-          history
-        )
+      let remainingHistoryBudget = 20000
 
-      const now =
-        new Date().toISOString()
+      const history = recentHistory
+        .slice()
+        .reverse()
+        .map((item) => {
+          if (
+            !['user', 'assistant'].includes(item.role) ||
+            typeof item.content !== 'string' ||
+            remainingHistoryBudget <= 0
+          ) {
+            return null
+          }
 
-      db.prepare(`
-        INSERT INTO messages (
-          conversation_id,
-          role,
-          content,
-          created_at
-        )
-        VALUES (?, ?, ?, ?)
-      `).run(
-        conversationId,
-        'user',
-        message,
-        now
+          const content = item.content.slice(
+            0,
+            Math.min(4000, remainingHistoryBudget)
+          )
+
+          remainingHistoryBudget -= content.length
+
+          return {
+            role: item.role,
+            content,
+            created_at: item.created_at,
+          }
+        })
+        .filter(Boolean)
+        .reverse()
+
+      const response = await generateWithFallback(
+        systemPrompt,
+        trimmedMessage,
+        history
       )
 
-      db.prepare(`
-        INSERT INTO messages (
-          conversation_id,
-          role,
-          content,
-          created_at
+      if (
+        typeof response !== 'string' ||
+        !response.trim()
+      ) {
+        const error = new Error(
+          'REALM AI returned an empty response.'
         )
-        VALUES (?, ?, ?, ?)
-      `).run(
-        conversationId,
-        'assistant',
-        response,
-        now
-      )
 
-      db.prepare(`
-        UPDATE conversations
-        SET updated_at = ?
-        WHERE id = ?
-      `).run(
-        now,
-        conversationId
-      )
+        error.status = 502
+
+        throw error
+      }
+
+      const now = new Date().toISOString()
+
+      const saveExchange = db.transaction(() => {
+        db.prepare(`
+          INSERT INTO messages (
+            conversation_id,
+            role,
+            content,
+            created_at
+          )
+          VALUES (?, ?, ?, ?)
+        `).run(
+          conversationId,
+          'user',
+          trimmedMessage,
+          now
+        )
+
+        db.prepare(`
+          INSERT INTO messages (
+            conversation_id,
+            role,
+            content,
+            created_at
+          )
+          VALUES (?, ?, ?, ?)
+        `).run(
+          conversationId,
+          'assistant',
+          response,
+          now
+        )
+
+        db.prepare(`
+          UPDATE conversations
+          SET updated_at = ?
+          WHERE id = ?
+            AND user_id = ?
+        `).run(
+          now,
+          conversationId,
+          user.id
+        )
+      })
+
+      saveExchange()
 
       return res.json({
         response,
       })
-    } catch (error) {
+  } catch (error) {
       console.error(
         'REALM AI error:',
         error
@@ -3027,6 +3137,13 @@ app.post(
         return res.status(503).json({
           error:
             'REALM AI is temporarily unavailable. Please try again shortly.',
+        })
+      }
+
+      if (error.status === 502) {
+        return res.status(502).json({
+          error:
+            'REALM AI returned an invalid response. Please try again.',
         })
       }
 
@@ -3047,6 +3164,7 @@ app.post(
             'REALM AI is temporarily unavailable due to a network issue. Please try again shortly.',
         })
       }
+
       return res.status(500).json({
         error:
           'REALM AI encountered an unexpected error. Please try again.',
@@ -3054,7 +3172,6 @@ app.post(
     }
   }
 )
-
 // Start server
 app.listen(PORT, () => {
   console.log(
